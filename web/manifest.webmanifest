@@ -1,0 +1,16 @@
+{
+  "name": "Shaxmat tahlili",
+  "short_name": "Shaxmat",
+  "description": "chess.com va lichess o'yinlarini Stockfish bilan tahlil qilish",
+  "lang": "uz",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#262421",
+  "theme_color": "#1f1d1a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

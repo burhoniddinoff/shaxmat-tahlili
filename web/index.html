@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shaxmat tahlili</title>
+<meta name="description" content="chess.com va lichess o'yinlaringizni Stockfish bilan bepul tahlil qiling: xatolar, sababi, eng yaxshi yurishlar va aniqlik.">
+<meta name="theme-color" content="#1f1d1a">
+<link rel="canonical" href="https://shaxmat-tahlili.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shaxmat tahlili">
+<meta property="og:title" content="Shaxmat tahlili — o'yiningizdagi xatolarni ko'ring">
+<meta property="og:description" content="chess.com va lichess o'yinlaringizni Stockfish bilan bepul tahlil qiling: xatolar, sababi, eng yaxshi yurishlar va aniqlik.">
+<meta property="og:url" content="https://shaxmat-tahlili.pages.dev/">
+<meta property="og:image" content="https://shaxmat-tahlili.pages.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Shaxmat tahlili">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="pieces.css">
+<style>
+:root{
+  --bg:#262421; --panel:#302e2b; --panel2:#3a3733; --line:#45413c; --text:#e8e6e3; --muted:#a29e98;
+  --light:#e9edcc; --dark:#779954; --hl:rgba(255,235,90,.45); --sel:rgba(80,160,255,.55);
+  --accent:#81b64c; --bad:#e8382b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button:hover{background:#4a4640}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover{background:#94c95c}
+select,input,textarea{background:#22201d;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+header{display:flex;gap:10px;align-items:center;padding:10px 16px;background:#1f1d1a;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#lang{margin-left:auto} #install:not([hidden])+#lang{margin-left:0}
+header h1{font-size:17px;margin:0 12px 0 0;white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(0,auto) minmax(340px,440px);gap:18px;padding:14px 16px;justify-content:center;align-items:start}
+.boardcol{display:flex;flex-direction:column;gap:6px;--bs:min(calc(100vh - 210px),calc(100vw - 520px),720px)}
+.player{display:flex;justify-content:space-between;align-items:center;padding:4px 2px 4px 30px;font-weight:600}
+.player .clock{font-variant-numeric:tabular-nums;background:#1c1a17;border-radius:4px;padding:2px 8px;color:var(--muted);font-weight:500}
+.player .clock:empty{display:none}
+.player .meTag{font-size:11px;color:var(--accent);margin-left:6px}
+.bwrap{display:flex;gap:6px}
+.evalbar{width:24px;height:var(--bs);background:#403d39;border-radius:3px;position:relative;overflow:hidden;flex:none}
+.evalbar .fill{position:absolute;left:0;right:0;bottom:0;background:#f2f2f2;transition:height .25s}
+.evalbar.flip .fill{bottom:auto;top:0}
+.evalbar span{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:700;color:#333;bottom:3px}
+.evalbar span.top{bottom:auto;top:3px;color:#eee}
+.board{position:relative;width:var(--bs);height:var(--bs);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:3px;overflow:hidden;user-select:none}
+.sq{position:relative}
+.sq.l{background:var(--light)} .sq.d{background:var(--dark)}
+.sq.last::before{content:"";position:absolute;inset:0;background:var(--hl)}
+.sq.sel::before{content:"";position:absolute;inset:0;background:var(--sel)}
+.sq .pc{position:absolute;inset:0;background-size:100% 100%;z-index:1}
+.sq .co{position:absolute;font-size:11px;font-weight:700;z-index:1;pointer-events:none}
+.sq.l .co{color:var(--dark)} .sq.d .co{color:var(--light)}
+.sq .co.r{top:2px;left:3px} .sq .co.f{bottom:1px;right:4px}
+.sq .badge{position:absolute;top:-4%;right:-4%;width:38%;height:38%;z-index:3;font-size:calc(var(--bs)/38)}
+.board.train .sq{cursor:pointer}
+svg.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.controls{display:flex;gap:6px;justify-content:center;padding-left:30px}
+.controls button{min-width:52px;font-size:16px}
+.side{background:var(--panel);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 90px)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1 1 auto;border:0;border-radius:0;background:transparent;padding:10px 6px;white-space:nowrap;color:var(--muted);font-weight:600}
+.tabs button.on{color:var(--text);box-shadow:inset 0 -3px 0 var(--accent)}
+.tab{display:none;overflow:auto;padding:12px}
+.tab.on{display:block}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.icon{display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;border-radius:50%;color:#fff;font-weight:800;font-size:11px;line-height:1;flex:none;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.icon svg{width:62%;height:62%;fill:#fff}
+.badge .icon{width:100%;height:100%;font-size:inherit}
+/* games */
+.glist{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.g{display:grid;grid-template-columns:6px 1fr auto;gap:10px;align-items:center;background:var(--panel2);border-radius:6px;padding:8px 10px 8px 0;cursor:pointer;border:1px solid transparent}
+.g:hover{border-color:#5c5852}
+.g .strip{align-self:stretch;border-radius:6px 0 0 6px}
+.g.win .strip{background:#81b64c}.g.loss .strip{background:#e8382b}.g.draw .strip{background:#8c8a86}
+.g .opp{font-weight:600}
+.g .acc{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.g .err{font-size:12px;color:var(--muted);text-align:right}
+.tc{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+/* review */
+.card{background:var(--panel2);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.cmt h3{margin:0 0 4px;font-size:15px;display:flex;gap:8px;align-items:center}
+.cmt h3 .ev{margin-left:auto;font-variant-numeric:tabular-nums;background:#1c1a17;padding:1px 7px;border-radius:4px;font-size:13px}
+.cmt p{margin:4px 0}
+.pv{font-family:Consolas,monospace;font-size:12.5px;color:var(--muted)}
+.lines{margin:6px 0}
+.lines.why{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.lines h4{margin:0 0 4px}
+.ln{margin:6px 0 2px}
+.ln .lab{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.ln .lab i{width:9px;height:9px;border-radius:50%;flex:none}
+.pvm{font-family:Consolas,monospace;font-size:12.5px;line-height:1.85;padding-left:15px}
+.pvm .no{color:var(--muted)}
+.pvm .s{cursor:pointer;padding:1px 3px;border-radius:3px}
+.pvm .s:hover{background:#4a4640}
+.ln.reply .s.cur{background:#e8382b;color:#fff}
+.ln.best .s.cur{background:#81b64c;color:#fff}
+.lines .back{margin-top:6px}
+/* one-column layout: the comment is below the board, so a line shown on the board is named right under it */
+.linebar{display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 0 30px}
+.graph{height:90px;background:#3d3a35;border-radius:6px;cursor:pointer;margin-bottom:10px;position:relative;overflow:hidden}
+.graph svg{display:block;width:100%;height:100%}
+table.st{width:100%;border-collapse:collapse}
+table.st td{padding:4px 2px}
+table.st td.n{text-align:center;font-weight:700;font-variant-numeric:tabular-nums;width:64px}
+table.st td.i{text-align:center;width:36px}
+table.st tr.head td{padding-bottom:8px}
+.accbox{display:inline-block;min-width:56px;padding:5px 8px;border-radius:6px;background:#fff;color:#222;font-weight:800;font-size:16px}
+.accbox.dim{background:#1f1d1a;color:#ddd}
+.pname{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px;display:inline-block}
+.sep td{border-top:1px solid var(--line)}
+/* the moves run on like text: the whole game fits without a scrolling box inside the scrolling panel */
+.moves{display:flex;flex-wrap:wrap;gap:1px 9px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.moves .full{display:flex;align-items:center}
+.moves .num{color:var(--muted);margin-right:2px}
+.moves .mv{cursor:pointer;border-radius:4px;display:flex;gap:4px;align-items:center;padding:3px 5px}
+.moves .mv:hover{background:#45413b}
+.moves .mv.cur{background:#5b5750}
+.moves .mv .icon{width:1.35em;height:1.35em;font-size:9px}
+.errs .e{display:flex;gap:8px;align-items:center;padding:5px 4px;border-radius:5px;cursor:pointer}
+.errs .e:hover{background:#45413b}
+.prog{height:8px;background:#1c1a17;border-radius:4px;overflow:hidden;margin:8px 0}
+.prog div{height:100%;background:var(--accent);width:0;transition:width .3s}
+.msg{padding:8px 10px;border-radius:6px;margin:6px 0;font-weight:600}
+.msg.ok{background:rgba(129,182,76,.2);color:#b6e08c}
+.msg.no{background:rgba(232,56,43,.18);color:#ff9d93}
+.msg.wait{background:rgba(92,139,176,.2);color:#b4d2ea}
+textarea{width:100%;min-height:90px;resize:vertical;font-family:Consolas,monospace;font-size:12px}
+h4{margin:14px 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+table.agg{width:100%;border-collapse:collapse;font-size:13px}
+table.agg th{text-align:left;color:var(--muted);font-weight:600;padding:4px;border-bottom:1px solid var(--line)}
+table.agg td{padding:4px;border-bottom:1px solid #3b3833}
+table.agg td.r,table.agg th.r{text-align:right;font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{background:var(--panel2);border-radius:8px;padding:10px}
+.kpi b{display:block;font-size:20px}
+/* position tab */
+.drop{border:2px dashed #5c5852;border-radius:8px;padding:14px;text-align:center;color:var(--muted);margin-bottom:10px}
+.drop.over{border-color:var(--accent);color:var(--text);background:rgba(129,182,76,.08)}
+.recog{display:flex;gap:10px;align-items:flex-start}
+.recog .thumb{width:96px;border-radius:4px;flex:none}
+.palette{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:8px 0}
+.pp{aspect-ratio:1;border-radius:6px;background:#22201d;position:relative;cursor:pointer;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid transparent}
+.pp.on{border-color:var(--accent)}
+.pp .pc{position:absolute;inset:6%;background-size:100% 100%}
+.winbar{height:10px;border-radius:5px;background:#1c1a17;overflow:hidden;margin:6px 0}
+.winbar div{height:100%;background:#f2f2f2}
+.verdict{display:flex;gap:8px;align-items:center;margin:0 0 4px;font-size:16px}
+.line{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:6px;border-radius:6px;cursor:pointer}
+.line:hover{background:#45413b}
+.line .pv{grid-column:2/4}
+.lnum{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:12px}
+.line .ev,.verdict .ev{margin-left:auto;font-variant-numeric:tabular-nums;background:#1c1a17;padding:1px 7px;border-radius:4px;font-size:13px}
+.sq.tgt::after{content:"";position:absolute;left:37%;top:37%;width:26%;height:26%;border-radius:50%;background:rgba(0,0,0,.22);z-index:2}
+button:disabled{opacity:.45;cursor:default}
+.sq.unsure{box-shadow:inset 0 0 0 3px #ff9640}
+.board{touch-action:none;-webkit-touch-callout:none}
+.board.pan{touch-action:pan-y} /* a finger scrolls the page; sideways it steps through the moves (app.js initSwipe) */
+.boardcol .player,.cmt{touch-action:pan-y}
+/* which piece does the pawn become */
+.promo{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.45)}
+.promo .opts{position:absolute;top:0;width:12.5%;display:flex;flex-direction:column}
+.promo .opts.up{top:auto;bottom:0;flex-direction:column-reverse}
+.promo button{aspect-ratio:1;width:100%;padding:0;border-radius:0;background:#f2f2f2;border:1px solid #bbb;position:relative}
+.promo button:hover{background:#ffeb5a}
+.promo .pc{position:absolute;inset:4%;background-size:100% 100%}
+.moves .mv.wait{opacity:.55}
+.hello b{font-size:15px} .hello p{margin:6px 0 10px}
+details summary{cursor:pointer;font-weight:600;padding:4px 0}
+.trend{position:relative;background:var(--panel);touch-action:pan-y}
+.trend svg{display:block} .trend text{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.trend .tip{position:absolute;top:4px;background:#1c1a17;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;pointer-events:none;white-space:nowrap;z-index:2}
+.legend{display:flex;gap:14px;margin:2px 0 0 28px} .legend span{display:inline-flex;gap:6px;align-items:center}
+.legend .dot{width:8px;height:8px;border-radius:50%;background:#8f8b85} .legend .ln2{width:16px;height:3px;border-radius:2px;background:#81b64c}
+#toast{position:fixed;left:50%;bottom:84px;transform:translate(-50%,12px);background:#1c1a17;border:1px solid var(--line);border-radius:8px;padding:9px 14px;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:calc(100vw - 32px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.board.train .pc{cursor:grab}
+.pc.lift{opacity:.25}
+.ghost{position:fixed;left:0;top:0;pointer-events:none;z-index:1000;background-size:100% 100%;cursor:grabbing;filter:drop-shadow(0 4px 6px rgba(0,0,0,.4))}
+.chip{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;font-size:12px}
+.mini{display:inline-block;width:22px;height:22px;background-size:100% 100%}
+footer{padding:10px 16px 18px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
+footer a{color:var(--muted)}
+/* One column: tabs on top, then the board, right under it the comment. The move buttons sit at the bottom of the
+   screen under the thumb. Without a position to look at (body.noboard) the board is not shown at all. */
+@media (max-width:900px){
+  .linebar:not([hidden]){display:flex}
+  .layout{grid-template-columns:minmax(0,1fr);padding:0 16px 10px;gap:8px}
+  .boardcol{--bs:max(240px,min(calc(100vw - 62px),calc(100vh - 150px),560px));order:2;align-items:center;scroll-margin-top:44px;gap:2px}
+  .boardcol .player,.boardcol .linebar{width:calc(var(--bs) + 30px)}
+  .side{display:contents}
+  .tabs{order:1;position:sticky;top:0;z-index:10;background:var(--bg);margin:0 -16px}
+  .tab{order:3;background:var(--panel);border-radius:8px;overflow:visible}
+  body.noboard .boardcol{display:none}
+  #live{padding:7px 10px} #live b{display:none} #live .prog{height:5px;margin:0 0 5px} /* the comment stays in view */
+  .controls{position:fixed;left:0;right:0;bottom:0;z-index:20;gap:8px;padding:6px 12px calc(6px + env(safe-area-inset-bottom));background:#1f1d1a;border-top:1px solid var(--line)}
+  .controls button{flex:1;max-width:130px;height:44px;font-size:18px}
+  body:not(.noboard) footer{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+}
+/* a phone on its side: the board on the left, the text on the right */
+@media (max-width:900px) and (orientation:landscape) and (max-height:500px){
+  body:not(.noboard) .layout{grid-template-columns:auto minmax(0,1fr);align-items:start}
+  body:not(.noboard) .tabs{grid-column:1/3}
+  .boardcol{--bs:max(200px,calc(100vh - 116px))}
+}
+@media (max-width:600px){
+  header{gap:6px;padding:8px 10px}
+  header h1{font-size:15px;margin-right:auto}
+  #user{flex:1;min-width:110px;width:auto}
+  header label{margin-right:auto}
+  /* the nick and the month belong to the games; elsewhere the header is one line */
+  body:not([data-tab=games]):not([data-tab=stats]) header>:not(h1):not(#lang):not(#install){display:none}
+  header h1{order:-3} #install{order:-2} #lang{order:-1}
+  header label{font-size:12px}
+  #install,#lang{margin-left:0!important}
+  #status{order:10;width:100%}
+  .tabs button{padding:10px 2px;font-size:13px}
+  .layout{padding:0 10px 8px} .tabs{margin:0 -10px}
+  .boardcol{--bs:max(240px,min(calc(100vw - 50px),calc(100vh - 150px),560px))}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>♞ <span data-i18n="title">Shaxmat tahlili</span></h1>
+  <select id="site" title="Sayt / Site"><option value="chesscom">chess.com</option><option value="lichess">lichess</option></select>
+  <input id="user" placeholder="chess.com username" size="16" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <select id="month" hidden></select>
+  <button id="load" class="primary" data-i18n="load">O'yinlarni yuklash</button>
+  <label class="muted small"><span data-i18n="depth">Chuqurlik</span>
+    <select id="depth">
+      <option value="12" data-i18n="dFast">Tez (12)</option>
+      <option value="16" selected data-i18n="dMed">O'rta (16)</option>
+      <option value="20" data-i18n="dDeep">Chuqur (20)</option>
+    </select>
+  </label>
+  <span id="status" class="muted small"></span>
+  <button id="install" class="small" style="margin-left:auto" hidden>📲 <span data-i18n="install">O'rnatish</span></button>
+  <select id="lang" title="Til / Язык / Language">
+    <option value="uz">🇺🇿 O'zbekcha</option>
+    <option value="ru">🇷🇺 Русский</option>
+    <option value="en">🇬🇧 English</option>
+  </select>
+</header>
+
+<div class="layout">
+  <section class="boardcol">
+    <div class="player" id="ptop"></div>
+    <div class="bwrap">
+      <div class="evalbar" id="evalbar"><div class="fill"></div><span></span></div>
+      <div class="board" id="board"></div>
+    </div>
+    <div class="player" id="pbot"></div>
+    <div class="controls">
+      <button id="first" data-i18n-title="tFirst">⏮</button>
+      <button id="prev" data-i18n-title="tPrev">◀</button>
+      <button id="next" data-i18n-title="tNext">▶</button>
+      <button id="last" data-i18n-title="tLast">⏭</button>
+      <button id="flipb" data-i18n-title="tFlip">⇅</button>
+    </div>
+    <div class="linebar" id="linebar" hidden></div>
+  </section>
+
+  <section class="side">
+    <nav class="tabs">
+      <button data-tab="games" class="on" data-i18n="tabGames">O'yinlar</button>
+      <button data-tab="review" data-i18n="tabReview">Tahlil</button>
+      <button data-tab="stats" data-i18n="tabStats">Statistika</button>
+      <button data-tab="pos" data-i18n="tabPos">Pozitsiya</button>
+    </nav>
+
+    <div class="tab on" id="tab-games">
+      <div class="row">
+        <button id="analyseAll" hidden data-i18n="analyseAll">Oydagi hammasini tahlil qilish</button>
+        <button id="allStop" class="small" data-i18n="allStop" hidden>To'xtatish</button>
+        <span id="allStatus" class="muted small"></span>
+      </div>
+      <div class="glist" id="glist"><p class="muted" data-i18n="gamesHint">Yuqorida saytni tanlang, nikingizni yozing va «O'yinlarni yuklash» ni bosing.</p></div>
+      <h4 data-i18n="orPgn">Yoki PGN joylang</h4>
+      <textarea id="pgn" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 ..."></textarea>
+      <div class="row" style="margin-top:6px"><button id="pgnGo" data-i18n="pgnGo">PGN ni tahlil qilish</button></div>
+      <div id="pgnList"></div>
+    </div>
+
+    <div class="tab" id="tab-review"><p class="muted" data-i18n="reviewEmpty">O'yinlar ro'yxatidan o'yin tanlang.</p></div>
+
+    <div class="tab" id="tab-stats"><p class="muted" data-i18n="statsEmpty">Tahlil qilingan o'yinlar bo'yicha umumiy statistika shu yerda chiqadi.</p></div>
+
+    <div class="tab" id="tab-pos"></div>
+  </section>
+</div>
+<div id="toast" role="status"></div>
+<footer>
+  <span data-i18n="footNote">Tahlil sizning qurilmangizda (brauzerda) bajariladi. chess.com va lichess bilan bog'liq emas.</span>
+  <span id="engineInfo"></span><br>
+  <span data-i18n="privNote">«Havola» tugmasi bosilsa, o'sha o'yin (yurishlar, ismlar, natija) serverda saqlanadi.</span><br>
+  <a href="https://stockfishchess.org" target="_blank" rel="noopener">Stockfish 19</a> (<a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">stockfish.js</a>, <a href="sf/COPYING.txt" target="_blank">GPLv3</a>) ·
+  <a href="https://github.com/jhlywa/chess.js" target="_blank" rel="noopener">chess.js</a> (BSD-2) ·
+  dona rasmlari: cburnett (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>) ·
+  debyutlar: <a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">lichess chess-openings</a> (CC0)
+</footer>
+<script>window.localApiReady = new Promise(r => { window.__setLocalApi = r; });</script>
+<script type="module" src="local-api.js"></script>
+<script src="recognize.js"></script>
+<script src="i18n-ru.js"></script>
+<script src="app.js"></script>
+<script>window.localApiReady.then(() => { const e = document.getElementById("engineInfo"); if (e && window.ENGINE_INFO) e.textContent = "· " + window.ENGINE_INFO(); });</script>
+</body>
+</html>
