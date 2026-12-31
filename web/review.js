@@ -551,7 +551,7 @@ export function checkPosition(fen) {
   return { b, errors: [] };
 }
 
-export async function analysePosition(fen, engine, { depth = 18, multipv = 3 } = {}) {
+export async function analysePosition(fen, engine, { depth = 18, multipv = 3, maxTime = 6.0 } = {}) {
   const { b, errors } = checkPosition(fen);
   const out = { fen: b ? b.fen() : fen, turn: b ? b.turn() : "w", errors, lines: [], legal: [], over: null, white_win: 50.0, eval: "0.0" };
   if (errors.length) return out;
@@ -567,7 +567,7 @@ export async function analysePosition(fen, engine, { depth = 18, multipv = 3 } =
     return out;
   }
   const sign = b.turn() === "w" ? 1 : -1;
-  const lines = await engine.analyse({ fen: b.fen(), depth, multipv: Math.min(multipv, out.legal.length), maxTime: 6.0, priority: true });
+  const lines = await engine.analyse({ fen: b.fen(), depth, multipv: Math.min(multipv, out.legal.length), maxTime, priority: true });
   for (const ln of lines) {
     const cpw = ln.cp * sign;
     const matew = ln.mate === null || ln.mate === undefined ? null : ln.mate * sign;

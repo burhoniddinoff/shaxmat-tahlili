@@ -358,21 +358,24 @@ function view() { // what to draw for the current state
 }
 
 // A pawn reaches the last rank: which piece? -> "q" | "r" | "b" | "n", or null when the choice is dropped.
-let promoClose = null;
+let promo = null; // the open choice: { el, from, pos, close }
+const promoPos = from => [boardMode(), flipped(), canPick(from), ...view().fen.split(" ", 2)].join(); // what it was asked on
 function askPromo(from, to) {
+  if (promo) promo.close(null);
   const color = parseFen(view().fen).b[from][0], p = sqXY(to), el = document.createElement("div");
   el.className = "promo";
   el.innerHTML = `<div class="opts${p.y ? " up" : ""}" style="left:${p.x * 12.5}%">${["Q", "N", "R", "B"].map(k =>
     `<button data-k="${k.toLowerCase()}" title="${I18N[LANG].pieceName[k.toLowerCase()]}"><i class="pc ${color + k}"></i></button>`).join("")}</div>`;
   $("#board").appendChild(el);
   return new Promise(res => {
-    promoClose = k => { promoClose = null; el.remove(); res(k); };
+    let own = false; // a tap that opens the choice ends with a click on the piece that came up under the finger: not an answer
+    promo = { el, from, pos: promoPos(from), close: k => { promo = null; el.remove(); res(k); } };
     el.addEventListener("pointerdown", e => { // the board under it must not take the press for a move
       e.stopPropagation(); e.preventDefault();
-      const b = e.target.closest("button");
-      if (!b) promoClose(null);
+      own = true;
+      if (!e.target.closest("button") && promo) promo.close(null);
     });
-    el.addEventListener("click", e => { const b = e.target.closest("button"); if (b && promoClose) promoClose(b.dataset.k); });
+    el.addEventListener("click", e => { const b = e.target.closest("button"); if (b && promo && (own || !e.detail)) promo.close(b.dataset.k); }); // detail 0: the keyboard
   });
 }
 function boardShown() { // on a phone the board takes room only when there is a position to look at (class used by the one-column layout)
@@ -380,7 +383,7 @@ function boardShown() { // on a phone the board takes room only when there is a 
   document.body.classList.toggle("noboard", none);
 }
 function renderBoard() {
-  if (promoClose) promoClose(null);
+  if (promo && promo.pos !== promoPos(promo.from)) promo.close(null);
   boardShown();
   const v = view(), { b } = parseFen(v.fen), flip = flipped();
   const last = v.last ? [v.last.slice(0, 2), v.last.slice(2, 4)] : [];
@@ -406,7 +409,10 @@ function renderBoard() {
   }
   h += `<svg class="arrows" viewBox="0 0 8 8">${v.arrows.map(a => arrowSvg(a[0], a[1])).join("")}</svg>`;
   const el = $("#board");
-  el.innerHTML = h;
+  if (promo) { // the same position again, its analysis is ready: the choice stays, even with a button of it pressed right now
+    while (el.firstChild !== promo.el) el.firstChild.remove();
+    promo.el.insertAdjacentHTML("beforebegin", h);
+  } else el.innerHTML = h;
   const mode = boardMode();
   el.classList.toggle("train", !!mode);
   el.classList.toggle("pan", !mode || mode === "review"); // a finger may scroll the page from here (see initBoardInput)
@@ -1123,7 +1129,7 @@ function tryMove(from, to) {
     P.unsure = (P.unsure || []).filter(u => u.sq !== from && u.sq !== to);
     P.fen = boardToFen(b, posTurn());
     renderBoard();
-    const f = $("#pFen"); if (f) f.value = P.fen;
+    fenEdited();
     return;
   }
   if (!to || to === from) { renderBoard(); return; }
@@ -1194,6 +1200,7 @@ function initBoardInput() {
       return;
     }
     e.preventDefault();
+    if (S.tab === "pos") document.activeElement.blur(); // preventDefault keeps the focus on the panel: a FEN left unfinished there is given up
     const sq = el.dataset.sq, sel = getSel();
     if (mode === "edit") {
       if (canPick(sq)) S.drag = { from: sq, x: e.clientX, y: e.clientY, moved: false, edit: true };
@@ -1385,10 +1392,13 @@ function openPosition(fen, last, game) {
 
 async function analysePos() {
   const P = S.pos, id = ++P.req;
+  // Against the computer a full analysis is for the player's hints, on the player's turn. The computer moves only after
+  // this one, and depth 12 (0.1 s as a rule) takes seconds in a few positions: a second is the most it may wait.
+  const quick = P.vs.on && (!P.vs.show || posTurn() !== P.vs.me);
   P.busy = true;
   renderPos(); renderBoard();
   try {
-    const a = await api("/api/position", { fen: P.fen, depth: P.vs.on && !P.vs.show ? 12 : 18 });
+    const a = await api("/api/position", quick ? { fen: P.fen, depth: 12, maxTime: 1 } : { fen: P.fen, depth: 18 });
     if (id !== P.req) return;
     P.an = a;
     if (!a.errors.length) P.fen = a.fen;
@@ -1405,15 +1415,15 @@ async function maybeEngineMove() {
   const P = S.pos, a = P.an;
   if (!P.vs.on || P.edit || P.thinking || !a || a.err || a.errors.length || a.over || a.fen !== P.fen) return;
   if (posTurn() === P.vs.me) return;
-  const id = P.req;
-  P.thinking = true;
+  const id = P.req, mine = P.thinking = {}; // an object of its own: a late answer for a game that was stopped is told apart
   renderPos();
   try {
     const [r] = await Promise.all([api("/api/engine_move", { fen: P.fen, level: P.vs.level }), new Promise(res => setTimeout(res, 350))]);
+    if (P.thinking !== mine) return;
     P.thinking = false;
     if (id === P.req && P.vs.on && posTurn() !== P.vs.me) await playPos(r.uci);
-    else renderPos();
-  } catch (e) { P.thinking = false; renderPos(); }
+    else { renderPos(); maybeEngineMove(); } // the position was analysed anew meanwhile (the hints were turned on)
+  } catch (e) { if (P.thinking === mine) { P.thinking = false; renderPos(); } }
 }
 
 function verdict(a) {
@@ -1459,6 +1469,12 @@ function posEvalHtml() {
   return h;
 }
 
+let posHtml = ""; // the panel as it was last built, without the parts that follow the engine
+function fenEdited() { // a piece was put or taken off in the editor: only the FEN on the panel is new
+  const f = $("#pFen");
+  if (f) f.value = f.defaultValue = S.pos.fen;
+  posHtml = "";
+}
 function renderPos() {
   const el = $("#tab-pos");
   if (!el) return;
@@ -1477,7 +1493,7 @@ function renderPos() {
       <select id="vsLevel">${t("vsLevels").map((l, i) => `<option value="${i}" ${V.level === i ? "selected" : ""}>${l}</option>`).join("")}</select>
       <button id="vsNew">${t("vsNew")}</button>` : ""}</div>
       ${V.on ? `<div class="row" style="margin-top:6px"><label class="small"><input type="checkbox" id="vsShow" ${V.show ? "checked" : ""}> ${t("vsShow")}</label>
-        <span class="small" style="margin-left:auto;color:${P.thinking ? "var(--muted)" : "var(--accent)"}">${P.an && P.an.over ? "" : P.thinking ? t("vsThinking") : posTurn() === V.me ? t("vsYour") : ""}</span></div>`
+        <span class="small" id="vsSay" style="margin-left:auto"></span></div>`
       : `<p class="small muted" style="margin:6px 0 0">${t("vsIntro")}</p>`}</div>`;
   h += `<div class="card"><div class="row">
       <button id="pEdit" class="${P.edit ? "primary" : ""}">${P.edit ? t("done") : t("edit")}</button>
@@ -1491,8 +1507,18 @@ function renderPos() {
       <p class="small muted">${t("editHint")}</p>`;
   } else h += `<p class="small muted">${t("playHint")}</p>`;
   h += `<div class="row"><input id="pFen" value="${esc(P.fen)}" spellcheck="false" style="flex:1;min-width:0;font-family:Consolas,monospace;font-size:12px"><button id="pFenGo">${t("apply")}</button></div></div>
-    <div class="card" id="pEval">${posEvalHtml()}</div>`;
-  el.innerHTML = h;
+    <div class="card" id="pEval"></div>`;
+  // Only the engine has news: the panel stays as it is, with the FEN being typed, the list being open, the button being pressed.
+  if (h === posHtml) return posFollow();
+  const old = $("#pFen"), typed = old && old === document.activeElement && old.value !== old.defaultValue && [old.value, old.selectionStart, old.selectionEnd];
+  el.innerHTML = posHtml = h;
+  if (typed) { // the computer moved while a FEN was being typed
+    const f = $("#pFen");
+    f.value = typed[0];
+    f.focus({ preventScroll: true });
+    f.setSelectionRange(typed[1], typed[2]);
+  }
+  posFollow();
 
   const bg = $("#backGame");
   if (bg) bg.onclick = () => { S.ply = P.game.ply; P.game = null; switchTab("review"); update(); };
@@ -1530,11 +1556,19 @@ function renderPos() {
   const vsNw = $("#vsNew"); if (vsNw) vsNw.onclick = () => { P.req++; P.thinking = false; Object.assign(P, { fen: START_FEN, hist: [], last: null, an: null, sel: null }); analysePos(); };
   $("#pTurn").onchange = () => { const b = posBoard(); P.fen = boardToFen(b, $("#pTurn").value); P.hist = []; P.last = null; if (!P.edit) analysePos(); else { renderPos(); renderBoard(); } };
   $("#pFlip").onclick = () => { S.flip = !S.flip; renderBoard(); };
-  $("#pFenGo").onclick = () => { const f = $("#pFen").value.trim(); if (f) { P.fen = f.split(" ").length >= 2 ? f : f + " w - - 0 1"; P.hist = []; P.last = null; P.edit = false; analysePos(); } };
+  $("#pFenGo").onclick = () => { const i = $("#pFen"), f = i.value.trim(); i.blur(); if (f) { P.fen = f.split(" ").length >= 2 ? f : f + " w - - 0 1"; P.hist = []; P.last = null; P.edit = false; analysePos(); } };
   el.querySelectorAll(".pp").forEach(n => n.onclick = () => { P.piece = n.dataset.p; renderPos(); });
   const st = $("#pStart"); if (st) st.onclick = () => { P.fen = START_FEN; P.last = null; renderPos(); renderBoard(); };
   const cl = $("#pClear"); if (cl) cl.onclick = () => { P.fen = "8/8/8/8/8/8/8/8 w - - 0 1"; P.last = null; renderPos(); renderBoard(); };
-  el.querySelectorAll(".line").forEach(n => n.onclick = () => { const l = P.an.lines[+n.dataset.i]; if (l && l.uci) playPos(l.uci); });
+}
+function posFollow() { // the parts of the panel that follow the engine
+  const P = S.pos, say = $("#vsSay"), ev = $("#pEval");
+  if (say) {
+    say.textContent = P.an && P.an.over ? "" : P.thinking ? t("vsThinking") : posTurn() === P.vs.me ? t("vsYour") : "";
+    say.style.color = P.thinking ? "var(--muted)" : "var(--accent)";
+  }
+  ev.innerHTML = posEvalHtml();
+  ev.querySelectorAll(".line").forEach(n => n.onclick = () => { const l = P.an.lines[+n.dataset.i]; if (l && l.uci) playPos(l.uci); });
 }
 
 function posClick(sq) {
@@ -1544,7 +1578,7 @@ function posClick(sq) {
     P.unsure = (P.unsure || []).filter(u => u.sq !== sq);
     P.fen = boardToFen(b, posTurn());
     renderBoard();
-    const f = $("#pFen"); if (f) f.value = P.fen;
+    fenEdited();
   }
 }
 

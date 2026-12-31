@@ -315,7 +315,7 @@ async function call(path, body) {
     case "/api/position": {
       // a worker that dies on the position is replaced by the engine itself, which then tries once more
       const depth = Math.max(8, Math.min(24, parseInt(body.depth, 10) || 18));
-      return R.analysePosition(body.fen, engine, { depth, multipv: parseInt(body.multipv, 10) || 3 });
+      return R.analysePosition(body.fen, engine, { depth, multipv: parseInt(body.multipv, 10) || 3, maxTime: +body.maxTime || undefined });
     }
     case "/api/engine_move":
       return R.engineMove(body.fen, engine, body.level ?? 3); // level 0 is a level too
