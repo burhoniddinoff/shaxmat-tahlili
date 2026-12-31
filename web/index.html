@@ -142,6 +142,7 @@ table.st tr.head td{padding-bottom:8px}
 .msg.ok{background:rgba(129,182,76,.2);color:#b6e08c}
 .msg.no{background:rgba(232,56,43,.18);color:#ff9d93}
 .msg.wait{background:rgba(92,139,176,.2);color:#b4d2ea}
+#status.bad{color:#ff9d93}
 textarea{width:100%;min-height:90px;resize:vertical;font-family:Consolas,monospace;font-size:12px}
 h4{margin:14px 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 table.agg{width:100%;border-collapse:collapse;font-size:13px}
@@ -296,6 +297,7 @@ footer a{color:var(--muted)}
       <h4 data-i18n="orPgn">Yoki PGN joylang</h4>
       <textarea id="pgn" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 ..."></textarea>
       <div class="row" style="margin-top:6px"><button id="pgnGo" data-i18n="pgnGo">PGN ni tahlil qilish</button></div>
+      <div id="pgnMsg"></div>
       <div id="pgnList"></div>
     </div>
 

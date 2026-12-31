@@ -2,7 +2,7 @@
 // The network always comes first, so a new version of the site is seen at once; the saved copy is only for when
 // there is no connection. Engine files never change under their name: those are taken from the copy.
 const CACHE = "v2";
-const CORE = ["./", "app.js", "i18n-ru.js", "local-api.js", "engine.js", "review.js", "stats.js", "recognize.js",
+const CORE = ["./", "app.js", "i18n-ru.js", "local-api.js", "engine.js", "review.js", "pgn.js", "stats.js", "recognize.js",
   "pieces.css", "vendor/chess.js", "data/book.json", "data/shapes.json", "data/sample.json", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", e => {

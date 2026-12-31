@@ -26,6 +26,21 @@ const I18N = {
     timeErrs: (n, h, l) => `Vaqti ma'lum ${n} ta katta xatodan <b>${h}</b> tasi shoshilib (o'rtacha vaqtingizning yarmidan tez), <b>${l}</b> tasi vaqt tanqisligida (soatda 10% dan kam) qilingan.`,
     timeFlag: n => `Vaqt tugab yutqazilgan o'yinlar: <b>${n}</b>.`,
     orPgn: "Yoki PGN joylang", pgnGo: "PGN ni tahlil qilish", pgnSaved: "Saqlangan PGN tahlillari",
+    err: {
+      nick: s => `${s}'da bunday nik topilmadi. Yozilishini tekshiring.`,
+      closed: s => `${s}'da bu profil yopilgan.`,
+      net: s => `${s} bilan aloqa yo'q. Internetni tekshirib, qayta urinib ko'ring.`,
+      busy: s => `${s} hozir band. 1 daqiqadan keyin qayta urinib ko'ring.`,
+      site: (s, code) => `${s} javob bermadi (${code}). Birozdan keyin qayta urinib ko'ring.`,
+      gone: "Bu havolada tugagan o'yin topilmadi.",
+      chesscom: "chess.com o'yinni havola orqali bermaydi. Tepada nikingizni yozib, o'yinni ro'yxatdan oching yoki PGN matnini joylang.",
+      pgnNone: "Bu matnda o'yin topilmadi. chess.com yoki lichess'dan o'yinning PGN matnini nusxalab joylang.",
+      pgnMove: mv => `${mv} yurishi xato: bu pozitsiyada bunday yurib bo'lmaydi. Matnni tekshiring.`,
+      pgnText: s => `Matnning shu joyini o'qib bo'lmadi: «${s}».`,
+      variant: s => `Bu o'yin oddiy shaxmat emas (${s}). Sayt faqat oddiy shaxmat o'yinlarini tahlil qiladi.`,
+      pgnFen: "O'yin boshidagi pozitsiya (FEN) noto'g'ri yozilgan.",
+    },
+    pgnMany: n => `Matnda ${n} ta o'yin bor: birinchisi ochildi, qolgani maydonda turibdi. Keyingisi uchun tugmani yana bosing.`,
     reviewEmpty: "O'yinlar ro'yxatidan o'yin tanlang.",
     statsEmpty: "Tahlil qilingan o'yinlar bo'yicha umumiy statistika shu yerda chiqadi.",
     tFirst: "Boshiga (Home)", tPrev: "Orqaga (←)", tNext: "Oldinga (→)", tLast: "Oxiriga (End)", tFlip: "Doskani aylantirish (F)",
@@ -141,6 +156,21 @@ const I18N = {
     timeErrs: (n, h, l) => `Of ${n} big mistakes with a known time, <b>${h}</b> were played hastily (faster than half your average) and <b>${l}</b> in time trouble (under 10% left on the clock).`,
     timeFlag: n => `Games lost on time: <b>${n}</b>.`,
     orPgn: "Or paste a PGN", pgnGo: "Analyze PGN", pgnSaved: "Saved PGN reviews",
+    err: {
+      nick: s => `There is no such player on ${s}. Check the spelling.`,
+      closed: s => `This ${s} account is closed.`,
+      net: s => `No connection to ${s}. Check the internet and try again.`,
+      busy: s => `${s} is busy. Try again in a minute.`,
+      site: (s, code) => `${s} did not answer (${code}). Try again a little later.`,
+      gone: "There is no finished game at this link.",
+      chesscom: "chess.com does not give games by link. Enter your username at the top and open the game from the list, or paste its PGN.",
+      pgnNone: "No game was found in this text. Copy the PGN of a game from chess.com or lichess and paste it here.",
+      pgnMove: mv => `The move ${mv} is wrong: it is not possible in this position. Check the text.`,
+      pgnText: s => `This part of the text could not be read: “${s}”.`,
+      variant: s => `This is not a game of standard chess (${s}). Only standard chess can be analysed here.`,
+      pgnFen: "The starting position of the game (FEN) is written incorrectly.",
+    },
+    pgnMany: n => `The text has ${n} games: the first one is open, the rest are still in the box. Press the button again for the next one.`,
     reviewEmpty: "Pick a game from the Games list.",
     statsEmpty: "Overall statistics for your analysed games will appear here.",
     tFirst: "First (Home)", tPrev: "Back (←)", tNext: "Forward (→)", tLast: "Last (End)", tFlip: "Flip board (F)",
@@ -295,8 +325,21 @@ async function api(path, body) {
   const L = await window.localApiReady;
   return L.call(path, body ? JSON.parse(JSON.stringify(body)) : undefined);
 }
-let statusKey = null;
-function status(txt) { $("#status").textContent = txt || ""; }
+// An error in the visitor's words when the site knows it (a code of local-api.js), otherwise as it came.
+function errText(e) {
+  const v = e.code && I18N[LANG].err[e.code];
+  return !v ? `${t("error")}: ${e.message || e.error}` : typeof v === "function" ? v(...e.args) : v;
+}
+let statusNow = null, pgnNow = null; // [words, look] of the two messages: said again when the language changes
+function status(words, bad) { // the line next to the nick; words: a function, so the text follows the language
+  statusNow = words ? [words, bad] : null;
+  $("#status").textContent = words ? words() : "";
+  $("#status").classList.toggle("bad", !!bad);
+}
+function pgnSay(words, look) { // the note under the PGN box
+  pgnNow = words ? [words, look] : null;
+  $("#pgnMsg").innerHTML = words ? `<div class="msg ${look}">${esc(words())}</div>` : "";
+}
 
 // ------------------------------------------------------------------ board
 function parseFen(fen) {
@@ -471,35 +514,53 @@ function renderPlayers() {
 }
 
 // ------------------------------------------------------------------ games tab
+// What was typed as a nick: the nick, "@nick", or the address of a profile, which also tells the site.
+function profileOf(text) {
+  const s = text.trim(), c = /\bchess\.com\/(?:\w\w\/)?(?:members?(?:\/view)?|games\/archive)\/([\w-]+)/i.exec(s), l = /\blichess\.org\/@\/([\w-]+)/i.exec(s);
+  return c ? { site: "chesscom", nick: c[1] } : l ? { site: "lichess", nick: l[1] } : { nick: s.replace(/^@+/, "") };
+}
 async function loadGames(month) {
-  const user = $("#user").value.trim(), site = S.site, req = S.gamesReq = (S.gamesReq || 0) + 1;
+  const who = profileOf($("#user").value), user = who.nick, site = S.site;
   if (!user) return;
-  S.user = user; store.set(userKey(), user);
-  status(t("loading"));
+  if (who.site && who.site !== site) return setSite(who.site, user);
+  const req = S.gamesReq = (S.gamesReq || 0) + 1;
+  $("#user").value = S.user = user;
+  status(() => t("loading"));
   try {
     const r = await api(gamesUrl(month));
     if (req !== S.gamesReq) return; // the site or the nick was changed meanwhile
-    S.games = r.games; S.month = r.month;
+    store.set(userKey(), user); // only now: a misspelt nick is not remembered
+    S.games = r.games; S.month = r.month; S.owner = user.toLowerCase();
     $("#month").hidden = !r.months.length;
     $("#month").innerHTML = r.months.map(m => `<option ${m === r.month ? "selected" : ""}>${m}</option>`).join("");
     renderGames();
-    statusKey = true;
     S.capped = !!r.capped;
-    status(gamesStatus());
+    status(gamesStatus);
     renderStats();
   } catch (e) {
-    if (req === S.gamesReq) status(t("error") + ": " + e.message);
+    if (req === S.gamesReq) {
+      if (S.owner !== user.toLowerCase()) clearGames(); // the games of the nick before must not stand under this one
+      else if (S.month) $("#month").value = S.month;
+      if (e.code === "nick") S.user = "";
+      status(() => errText(e), true);
+    }
   }
 }
 const userKey = () => S.site === "lichess" ? "userLi" : "user"; // one remembered nick per site
 const gamesUrl = (month, cached) => `/api/games?site=${S.site}&user=${encodeURIComponent(S.user)}${month ? "&month=" + encodeURIComponent(month) : ""}${cached ? "&cached=1" : ""}`;
 const gamesStatus = () => S.month ? t("nGames", S.games.length, S.month) + (S.capped ? " · " + t("gamesCapped") : "") : t("noGamesAtAll");
-function setSite(site) {
+function clearGames() {
+  S.games = []; S.month = null; S.capped = false; S.owner = "";
+  $("#month").innerHTML = ""; $("#month").hidden = true;
+  renderGames();
+}
+function setSite(site, nick) {
   S.site = site; store.set("site", site);
   S.gamesReq = (S.gamesReq || 0) + 1;
-  S.user = store.get(userKey(), ""); S.games = []; S.month = null; S.capped = false; statusKey = null;
-  $("#user").value = S.user; $("#user").placeholder = siteName() + " username"; $("#month").innerHTML = ""; $("#month").hidden = true;
-  status(""); renderGames();
+  S.user = nick || store.get(userKey(), "");
+  $("#site").value = site;
+  $("#user").value = S.user; $("#user").placeholder = siteName() + " username";
+  status(); clearGames();
   if (S.user) loadGames(); else $("#user").focus();
 }
 const siteName = () => S.site === "lichess" ? "lichess" : "chess.com";
@@ -561,11 +622,35 @@ async function renderPgns() {
 // A short famous game, analysed beforehand: shows what a review looks like without a nick or a wait. It is not stored.
 async function openSample() {
   let res;
-  try { res = await (await fetch("data/sample.json", { cache: "no-cache" })).json(); } catch (e) { status(t("error")); return; }
+  try { res = await (await fetch("data/sample.json", { cache: "no-cache" })).json(); } catch (e) { status(() => t("error"), true); return; }
   clearInterval(S.poll); S.req = (S.req || 0) + 1; S.busy = false; S.live = null;
   S.game = null; S.shown = null;
   switchTab("review");
   showResult(res, null);
+}
+
+// The PGN box: a game, several games, or the address of one (web/pgn.js). What cannot be read is explained under the
+// box, where the text can be put right; the review that is open stays as it is.
+async function openPgn() {
+  const box = $("#pgn"), btn = $("#pgnGo"), text = box.value.trim(), who = /\s/.test(text) ? {} : profileOf(text), req = S.req;
+  if (!text) return;
+  if (who.site) { pgnSay(); box.value = ""; scrollTo(0, 0); return setSite(who.site, who.nick); } // a profile: its games
+  btn.disabled = true;
+  pgnSay(() => t("loading"), "wait"); // seen only while lichess is asked for the game
+  try {
+    const r = await api("/api/pgn", { text });
+    pgnSay();
+    if (req !== S.req) return; // another game was opened meanwhile
+    if (r.rest) {
+      box.value = r.rest;
+      pgnSay(() => t("pgnMany", r.games), "wait");
+      toast(t("pgnMany", r.games), 6000);
+    }
+    S.game = { pgn: r.pgn, gid: null };
+    startAnalysis({ pgn: r.pgn, depth: +$("#depth").value }, null);
+  } catch (e) {
+    pgnSay(() => errText(e), "no");
+  } finally { btn.disabled = false; }
 }
 
 function openGame(g) {
@@ -606,7 +691,7 @@ async function startAnalysis(body, me, force) {
           stop(); S.shown = { body, me, game }; if (S.live) liveDone(j.result); else showResult(j.result, me); refreshAnalysedFlag();
           return;
         }
-        if (j.status === "error") { stop(); failed(); $("#tab-review").innerHTML = `<div class="card msg no">${t("error")}: ${esc(j.error)}</div>`; return; }
+        if (j.status === "error") { stop(); failed(); $("#tab-review").innerHTML = `<div class="card msg no">${esc(errText(j))}</div>`; return; }
         if (j.status === "cancelled") { cancelled(); return; }
         if (j.partial) { // the game is on the board at once, the evaluations fill in as they come
           if (!S.live) { S.live = { rev: -1, cancel }; showResult({ ...j.partial, key: r.id }, me); }
@@ -629,7 +714,7 @@ async function startAnalysis(body, me, force) {
     if (finished || req !== S.req) return;
     if (!S.live) failed(); // the board must not keep showing the previous game while this one is analysed
     S.poll = setInterval(tick, 250);
-  } catch (e) { S.busy = false; $("#tab-review").innerHTML = `<div class="card msg no">${t("error")}: ${esc(e.message)}</div>`; }
+  } catch (e) { S.busy = false; $("#tab-review").innerHTML = `<div class="card msg no">${esc(errText(e))}</div>`; }
 }
 
 async function refreshAnalysedFlag() {
@@ -837,7 +922,7 @@ async function openShared() { // the page was opened with a link to a game
   if (!/[#&]g=/.test(location.hash)) return false;
   let g = null, r = null;
   try { g = parseShared(location.hash); r = await api("/api/shared", { headers: g.headers, ucis: g.ucis, gid: g.gid }); } catch (e) { }
-  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { }
+  try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { }
   if (!r) { toast(t("linkBad")); return false; }
   S.game = r.gid ? null : { pgn: r.pgn, gid: null };
   await startAnalysis({ pgn: r.pgn, gid: r.gid, depth: r.depth || +$("#depth").value }, null);
@@ -847,10 +932,10 @@ async function openShared() { // the page was opened with a link to a game
   return true;
 }
 let toastTimer = null;
-function toast(txt) {
+function toast(txt, ms = 3000) {
   const el = $("#toast");
   el.textContent = txt; el.classList.add("on");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), 3000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), ms);
 }
 
 function myErrors() {
@@ -1348,7 +1433,13 @@ function navStep(dir) { // ◀ ▶ and ← →: inside a shown line, else throug
   if (S.line) lineStep(dir); else go(S.ply + dir);
 }
 function switchTab(tab) {
+  if (tab !== S.tab) wayTo(tab);
+  showTab(tab);
+}
+function showTab(tab, top) { // top: how far down the page to start (Back returns to the same place)
   const was = S.tab;
+  if (was !== tab) tops[was] = scrollY;
+  if (tab === "pos" && was !== "pos") resumeVs();
   S.tab = tab;
   document.body.dataset.tab = tab;
   boardShown();
@@ -1356,10 +1447,48 @@ function switchTab(tab) {
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.id === "tab-" + tab));
   if (tab === "stats") renderStats();
   if (tab === "review" && $("#graph")) renderGraph(); // it has no width while hidden
-  if (was !== tab && matchMedia("(max-width:900px)").matches) scrollTo(0, 0);
+  if (was !== tab && matchMedia("(max-width:900px)").matches) scrollTo(0, top || 0);
   if (tab === "pos") renderPos();
   if (tab === "pos" || was === "pos") renderBoard(); // the Position tab has its own board
   if (tab === "pos" && !S.pos.an && !S.pos.busy && !S.pos.edit) analysePos();
+}
+
+// ------------------------------------------------------------------ the Back button
+// Sections opened one from another are steps of the browser's history, each section at most once: Back (a button on
+// every phone) returns to the section before and leaves the site only from the one it was opened with. A step holds the
+// whole way to it, so after a reload it is still known which steps are behind.
+const stepWay = () => (history.state && history.state.way) || null;
+let way = stepWay() || [], moving = false, touched = false;
+const tops = {}; // section -> how far down its page was when it was left
+function wayTo(tab) { // a section opens, and not because of Back
+  const i = way.indexOf(tab); // before the first touch the page is only choosing where to start: no new step
+  way = i < 0 ? [...(touched ? way : way.slice(0, -1)), tab] : way.slice(0, i + 1);
+  syncWay();
+}
+function syncWay() { // the steps of the browser follow `way`
+  if (moving) return; // the popstate of the move under way calls again
+  const at = stepWay(), n = at ? at.length : 0;
+  try {
+    if (n > way.length) { moving = true; history.go(way.length - n); return; }
+    if (!n || n === way.length) history.replaceState({ way }, "");
+    else for (let k = n + 1; k <= way.length; k++) history.pushState({ way: way.slice(0, k) }, "");
+  } catch (e) { } // Safari allows only so many steps in a short time
+}
+function initBack() {
+  try { history.scrollRestoration = "manual"; } catch (e) { }
+  for (const ev of ["pointerdown", "keydown", "click"]) window.addEventListener(ev, () => { touched = true; }, { capture: true, once: true });
+  window.addEventListener("popstate", () => {
+    if (moving) { moving = false; return syncWay(); }
+    const at = stepWay();
+    if (!at) return; // a link to a game was put into the address: openShared
+    const tab = at[at.length - 1];
+    if (tab === S.tab || (tab === "review" && !S.res && !S.busy)) { // nothing to see there
+      if (at.length < way.length) history.back(); else syncWay();
+      return;
+    }
+    way = at;
+    showTab(tab, tops[tab]);
+  });
 }
 
 // ------------------------------------------------------------------ position tab
@@ -1402,6 +1531,7 @@ async function analysePos() {
     if (id !== P.req) return;
     P.an = a;
     if (!a.errors.length) P.fen = a.fen;
+    if (P.vs.on && a.over) P.vs.endFen = a.fen; // a game that is over is not brought back (resumeVs)
   } catch (e) {
     if (id !== P.req) return;
     P.an = { errors: [], lines: [], legal: [], err: e.message };
@@ -1424,6 +1554,27 @@ async function maybeEngineMove() {
     if (id === P.req && P.vs.on && posTurn() !== P.vs.me) await playPos(r.uci);
     else { renderPos(); maybeEngineMove(); } // the position was analysed anew meanwhile (the hints were turned on)
   } catch (e) { if (P.thinking === mine) { P.thinking = false; renderPos(); } }
+}
+
+// A game against the computer outlives the page: a phone reloads a page that was put aside, and the game used to be gone.
+let vsKept = store.get("vsGame", null), vsStored = false;
+function keepVs() { // from renderPos, which draws whatever changes in the game
+  const P = S.pos, V = P.vs;
+  if (V.on && P.edit) return; // the position is only half set up
+  if (V.on) store.set("vsGame", { fen: P.fen, last: P.last, hist: P.hist, me: V.me, show: V.show, end: V.endFen });
+  else if (vsStored) store.set("vsGame", null);
+  vsStored = V.on;
+}
+function resumeVs() { // when the section is opened for the first time
+  const g = vsKept, P = S.pos;
+  vsKept = null;
+  if (!g || P.req || P.game || P.img) return; // another position is on the board already
+  if (g.end && g.end === g.fen && touched) return store.set("vsGame", null); // it was over: only a reload shows it again
+  const pos = x => !!x && typeof x.fen === "string" && (x.last == null || typeof x.last === "string");
+  if (!pos(g) || !Array.isArray(g.hist) || !g.hist.every(pos)) return;
+  Object.assign(P, { fen: g.fen, last: g.last || null, hist: g.hist });
+  Object.assign(P.vs, { on: true, me: g.me === "b" ? "b" : "w", show: !!g.show, endFen: g.end });
+  S.flip = P.vs.me === "b";
 }
 
 function verdict(a) {
@@ -1479,6 +1630,7 @@ function renderPos() {
   const el = $("#tab-pos");
   if (!el) return;
   const P = S.pos, turn = posTurn();
+  keepVs();
   let h = P.game && S.res ? `<div class="row" style="margin-bottom:10px"><button id="backGame">${t("backToGame", Math.ceil(P.game.ply / 2) || 1)}</button></div>` : "";
   h += `<div class="drop" id="drop">${t("dropHint")}<div style="margin-top:8px"><button id="pickImg">${t("pickImg")}</button></div><input type="file" id="imgFile" accept="image/*" hidden></div>`;
   const fresh = P.recog && !P.recog.learned && !P.hist.length;
@@ -1506,7 +1658,7 @@ function renderPos() {
       <div class="row"><button id="pStart">${t("startPos")}</button><button id="pClear">${t("clear")}</button></div>
       <p class="small muted">${t("editHint")}</p>`;
   } else h += `<p class="small muted">${t("playHint")}</p>`;
-  h += `<div class="row"><input id="pFen" value="${esc(P.fen)}" spellcheck="false" style="flex:1;min-width:0;font-family:Consolas,monospace;font-size:12px"><button id="pFenGo">${t("apply")}</button></div></div>
+  h += `<div class="row"><input id="pFen" value="${esc(P.fen)}" spellcheck="false" enterkeyhint="go" style="flex:1;min-width:0;font-family:Consolas,monospace;font-size:12px"><button id="pFenGo">${t("apply")}</button></div></div>
     <div class="card" id="pEval"></div>`;
   // Only the engine has news: the panel stays as it is, with the FEN being typed, the list being open, the button being pressed.
   if (h === posHtml) return posFollow();
@@ -1557,6 +1709,7 @@ function renderPos() {
   $("#pTurn").onchange = () => { const b = posBoard(); P.fen = boardToFen(b, $("#pTurn").value); P.hist = []; P.last = null; if (!P.edit) analysePos(); else { renderPos(); renderBoard(); } };
   $("#pFlip").onclick = () => { S.flip = !S.flip; renderBoard(); };
   $("#pFenGo").onclick = () => { const i = $("#pFen"), f = i.value.trim(); i.blur(); if (f) { P.fen = f.split(" ").length >= 2 ? f : f + " w - - 0 1"; P.hist = []; P.last = null; P.edit = false; analysePos(); } };
+  $("#pFen").onkeydown = e => { if (e.key === "Enter") $("#pFenGo").click(); };
   el.querySelectorAll(".pp").forEach(n => n.onclick = () => { P.piece = n.dataset.p; renderPos(); });
   const st = $("#pStart"); if (st) st.onclick = () => { P.fen = START_FEN; P.last = null; renderPos(); renderBoard(); };
   const cl = $("#pClear"); if (cl) cl.onclick = () => { P.fen = "8/8/8/8/8/8/8/8 w - - 0 1"; P.last = null; renderPos(); renderBoard(); };
@@ -1608,6 +1761,7 @@ async function loadImageFile(file) {
 }
 async function recognizeUrl(url) {
   const P = S.pos;
+  P.img = url;
   switchTab("pos");
   Object.assign(P, { img: url, msg: t("recogBusy"), recog: null, hist: [], last: null, sel: null, an: null, game: null, thinking: false });
   P.vs.on = false;
@@ -1662,7 +1816,8 @@ function setLang(l) {
   applyStatic();
   renderGames();
   renderPgns();
-  if (statusKey) status(gamesStatus());
+  if (statusNow) status(...statusNow);
+  if (pgnNow) pgnSay(...pgnNow);
   if (S.res) renderReview(); // the progress card follows on its next tick
   if (S.pos.recog && S.pos.msg) S.pos.msg = S.pos.recog.learned ? S.pos.msg : t("recogOk", Object.keys(posBoard()).length);
   renderPos();
@@ -1687,7 +1842,9 @@ function initInstall() {
 }
 
 function init() {
+  const start = way[way.length - 1] === "pos" && vsKept ? "pos" : S.tab; // after a reload the game against the computer goes on
   initInstall();
+  initBack();
   $("#tab-review").addEventListener("scroll", e => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 2), { passive: true });
   S.user = store.get(userKey(), "");
   $("#user").value = S.user; $("#user").placeholder = siteName() + " username";
@@ -1703,7 +1860,7 @@ function init() {
   $("#user").onkeydown = e => { if (e.key === "Enter") loadGames(); };
   $("#month").onchange = () => loadGames($("#month").value);
   $("#analyseAll").onclick = analyseAll;
-  $("#pgnGo").onclick = () => { const pgn = $("#pgn").value.trim(); if (pgn) { S.game = { pgn, gid: null }; startAnalysis({ pgn, depth: +$("#depth").value }, null); } };
+  $("#pgnGo").onclick = openPgn;
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $("#first").onclick = () => go(0);
   $("#prev").onclick = () => { if (S.tab === "pos") undoPos(); else navStep(-1); };
@@ -1735,6 +1892,8 @@ function init() {
   });
   window.addEventListener("resize", () => { renderGraph(); if (S.tab === "stats") drawTrend(); });
   renderBoard();
+  wayTo(start);
+  if (start !== S.tab) showTab(start);
   openShared();
   window.addEventListener("hashchange", openShared);
   if (S.user) loadGames();

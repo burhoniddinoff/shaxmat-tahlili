@@ -1,6 +1,6 @@
 # Shaxmat tahlili
 
-Chess game review in the browser with no daily limit. Enter a chess.com or lichess nickname or paste a PGN: every move gets a grade, and a mistake is explained on the board.
+Chess game review in the browser with no daily limit. Enter a chess.com or lichess nickname, or paste a PGN or the link of a lichess game: every move gets a grade, and a mistake is explained on the board.
 
 **[Open the site](https://shaxmat-tahlili.pages.dev)** (Uzbek, Russian and English)
 
@@ -28,6 +28,7 @@ There is no analysis server. Stockfish 19 (the lite WebAssembly build) runs in a
 | `web/engine.js` | pool of single-threaded engines |
 | `web/review.js` | grades, accuracy and the reason for each mistake |
 | `web/recognize.js` | reads the board from a screenshot |
+| `web/pgn.js` | reads a pasted text: several games at once, figurines, the link of a game |
 | `functions/` | short links and the preview picture, on Cloudflare Pages Functions with D1 |
 | `lib/card.js` | draws that preview picture without any library, within the 10 ms limit of the free plan |
 
@@ -51,6 +52,7 @@ No build step and no dependencies to install.
 node tests/why_check.mjs      # reasons for mistakes, on hand-made positions
 node tests/stats_check.mjs    # statistics
 node tests/i18n_check.mjs     # all texts exist in three languages
+node tests/pgn_check.mjs      # pasted games, tidy and untidy
 node tests/recog_check.mjs    # boards read from pictures
 node tests/share_check.mjs    # links to a game and the preview picture
 ```

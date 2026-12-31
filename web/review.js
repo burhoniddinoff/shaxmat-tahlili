@@ -6,6 +6,7 @@
 // Brilliant / great / miss / book are heuristics on top of that.
 // Accuracy uses the open lichess formula (win% based).
 import { Chess } from "./vendor/chess.js";
+import { play } from "./pgn.js";
 import { MATE } from "./engine.js";
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -171,9 +172,7 @@ function parseClocks(pgn, n) {
 // each move gets its evaluation, the engine's choice and its class (cls, null until then) as soon as the searches
 // they rest on are in, so the game can be looked at while it is analysed. `rev` counts the changes.
 export async function outline(pgnText, depth = 16) {
-  const g = new Chess();
-  try { g.loadPgn(pgnText); } catch (e) { throw new Error("PGN o'qilmadi: " + e.message); }
-  const headers = g.getHeaders();
+  const g = play(pgnText), headers = g.getHeaders();
   const useBook = !("FEN" in headers);
   const book = useBook ? await loadBook() : {};
 

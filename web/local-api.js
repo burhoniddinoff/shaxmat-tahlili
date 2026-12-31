@@ -4,6 +4,9 @@
 import { Engine } from "./engine.js";
 import * as R from "./review.js";
 import * as Stats from "./stats.js";
+import * as Pgn from "./pgn.js";
+
+const { fail } = Pgn; // an error with a code: the page says it in the visitor's language
 
 const engine = new Engine();
 window.ENGINE_INFO = () => engine.label;
@@ -46,14 +49,18 @@ function keepStorage() {
 }
 
 // ---------------------------------------------------------------- chess.com
+async function fetchSite(url, accept, missing = "nick") { // missing: what it means when the site has no such page
+  const site = new URL(url).hostname.replace(/^api\./, "");
+  let r;
+  try { r = await fetch(url, { headers: { Accept: accept } }); } catch (e) { throw fail("net", site); }
+  if (!r.ok) throw r.status === 404 ? fail(missing, site) : r.status === 429 ? fail("busy", site) : fail("site", site, r.status);
+  return r;
+}
 const httpCache = new Map();
 async function fetchJson(url, ttl = 600, lines = false) { // lines: one JSON object per line (lichess)
-  const hit = httpCache.get(url), site = new URL(url).hostname.replace(/^api\./, "");
+  const hit = httpCache.get(url);
   if (hit && Date.now() - hit[0] < ttl * 1000) return hit[1];
-  let r;
-  try { r = await fetch(url, { headers: { Accept: lines ? "application/x-ndjson" : "application/json" } }); }
-  catch (e) { throw new Error(site + " bilan aloqa yo'q / no connection"); }
-  if (!r.ok) throw new Error(`${site}: ${r.status}` + (r.status === 404 ? " (username to'g'rimi? / check username)" : r.status === 429 ? " (1 daqiqadan keyin urinib ko'ring / try again in a minute)" : ""));
+  const r = await fetchSite(url, lines ? "application/x-ndjson" : "application/json");
   const data = lines ? (await r.text()).split("\n").filter(x => x.trim()).map(x => JSON.parse(x)) : await r.json();
   httpCache.set(url, [Date.now(), data]);
   return data;
@@ -117,7 +124,7 @@ async function listLichess(user, month, cached) {
   user = user.trim().toLowerCase();
   const id = encodeURIComponent(user), keep = cached ? Infinity : 60;
   const me = await fetchJson(`https://lichess.org/api/user/${id}`, 600);
-  if (me.disabled || !me.createdAt) throw new Error("lichess.org: profil yopilgan / account closed");
+  if (me.disabled || !me.createdAt) throw fail("closed", "lichess.org");
   const base = `https://lichess.org/api/games/user/${id}?pgnInJson=true&clocks=true&opening=true`;
   const newest = (await fetchJson(base + "&max=1", cached ? Infinity : 600, true))[0];
   if (!newest) return { months: [], month: null, games: [] };
@@ -145,6 +152,24 @@ async function listLichess(user, month, cached) {
   }
   games.sort((x, z) => z.end_time - x.end_time);
   return { months, month, games, capped: data.length >= LI_MAX };
+}
+
+// ---------------------------------------------------------------- the PGN box
+async function lichessGame(id) { // -> its PGN
+  try { return (await (await fetchSite(`https://lichess.org/game/export/${id}?clocks=true&opening=true&evals=false`, "application/x-chess-pgn", "gone")).text()).trim(); }
+  catch (e) {
+    if (e.code !== "net") throw e;
+    // The answer about a game it does not have is one that lichess lets no page read, and it looks like no connection. Is there one?
+    await fetchSite("https://lichess.org/api/users/status?ids=lichess", "application/json");
+    throw fail("gone");
+  }
+}
+async function readPasted(text) { // -> {pgn, games, rest}: the first game of the text, how many there are, the others
+  const { games = [], lichess } = Pgn.read(text);
+  if (lichess) games.push(await lichessGame(lichess));
+  const g = Pgn.play(games[0]);
+  if (lichess && (g.getHeaders().Result === "*" || !g.history().length)) throw fail("gone"); // still being played, or never begun
+  return { pgn: games[0], games: games.length, rest: games.slice(1).join("\n\n") };
 }
 
 // ---------------------------------------------------------------- analysis jobs
@@ -199,7 +224,7 @@ async function worker() {
         if (job.status !== "cancelled") { // the engine replaces a worker that died by itself
           console.error(e);
           job.status = "error";
-          job.error = e.message || String(e);
+          Object.assign(job, { error: e.message || String(e), code: e.code, args: e.args });
         }
       } finally { aborts.delete(key); job.game = job.outlining = null; }
     }
@@ -239,7 +264,7 @@ async function call(path, body) {
         }
         const job = jobs.get(key);
         if (!job) throw bad("unknown job");
-        const { status, progress, total, error } = job, out = { status, progress, total, error };
+        const { status, progress, total, error, code, args } = job, out = { status, progress, total, error, code, args };
         if (q.live && (status === "queued" || status === "running")) { // the review as far as it has come; the same object fills in further
           job.watched = true;
           try { out.partial = (await outlineOf(job)).res; } catch (e) { } // a PGN that cannot be read is reported by the worker
@@ -280,6 +305,8 @@ async function call(path, body) {
       }
       return { id: key, status: jobs.get(key).status };
     }
+    case "/api/pgn": // {text}: what was put into the PGN box
+      return readPasted(String(body.text || ""));
     case "/api/side": { // {id, side: "w" | "b" | null}: which side of a pasted game the user played
       const side = body.side === "w" || body.side === "b" ? body.side : null, gid = String(body.id || "").replace(/_d\d+$/, "");
       for (const [key, job] of jobs) if (key.replace(/_d\d+$/, "") === gid) job.side = side;
