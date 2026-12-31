@@ -318,7 +318,7 @@ async function call(path, body) {
       return R.analysePosition(body.fen, engine, { depth, multipv: parseInt(body.multipv, 10) || 3 });
     }
     case "/api/engine_move":
-      return R.engineMove(body.fen, engine, body.level || 3);
+      return R.engineMove(body.fen, engine, body.level ?? 3); // level 0 is a level too
     case "/api/move":
       return R.applyMove(body.fen, body.uci);
     case "/api/why": // why a move was a mistake: both engine lines as positions + reasons, from what the review stores

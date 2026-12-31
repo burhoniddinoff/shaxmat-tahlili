@@ -582,20 +582,25 @@ export async function analysePosition(fen, engine, { depth = 18, multipv = 3 } =
   return out;
 }
 
-// level -> [depth, candidate moves, softmax temperature in cp]. Weaker levels look shallower and
+// level -> [depth, candidate moves, softmax temperature in cp, slip]. Weaker levels look shallower and
 // sometimes pick a worse candidate; level 5 always plays the engine's best move.
-const LEVELS = { 1: [5, 6, 260], 2: [8, 5, 140], 3: [10, 4, 70], 4: [13, 3, 30], 5: [18, 1, 0] };
+// slip: how often a move is any of the candidates, played without looking. That is how a beginner errs: a sound move,
+// then a piece left hanging. (A hotter softmax alone is as weak, but hardly ever takes a piece back.)
+// Measured with this engine: level 0 scored 3% against level 1 (36 games) and 100% against random moves;
+// level 1 scored 29% against Stockfish limited to 1320 Elo (60 games).
+const LEVELS = { 0: [2, 12, 60, 0.5], 1: [5, 6, 260], 2: [8, 5, 140], 3: [10, 4, 70], 4: [13, 3, 30], 5: [18, 1, 0] };
 
 export async function engineMove(fen, engine, level = 3) {
   const { b, errors } = checkPosition(fen);
   if (errors.length) throw new Error(errors.join(","));
   if (b.isGameOver()) throw new Error("game_over");
-  const [depth, k, temp] = LEVELS[+level] || LEVELS[3];
+  const [depth, k, temp, slip = 0] = LEVELS[+level] || LEVELS[3];
   const legal = b.moves({ verbose: true });
-  const lines = (await engine.analyse({ fen: b.fen(), depth, multipv: Math.min(k, legal.length), maxTime: 3.0, priority: true })).filter(l => l.pv.length);
+  const lines = (await engine.analyse({ fen: b.fen(), depth, multipv: Math.min(k, legal.length), maxTime: 3.0, priority: true, fresh: slip > 0 })).filter(l => l.pv.length);
   let uci;
   if (!lines.length) uci = legal[0].lan;
   else if (temp === 0 || lines.length === 1) uci = lines[0].pv[0];
+  else if (Math.random() < slip) uci = lines[Math.floor(Math.random() * lines.length)].pv[0];
   else {
     const best = lines[0].cp;
     const weights = lines.map(l => Math.exp(Math.max(-50, (l.cp - best) / temp)));

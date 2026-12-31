@@ -94,7 +94,7 @@ const I18N = {
     editHint: "Donani tanlab katakni bosing (o'sha dona turgan katakni yana bossangiz — o'chadi). Doskadagi donani sudrab boshqa katakka o'tkazing yoki doskadan tashqariga tashlab o'chiring.",
     playHint: "Donani sudrab yuring yoki donani, keyin katakni bosing — yurish qilinadi va qayta tahlil qilinadi. Pastdagi variantni bosish ham mumkin.",
     vsStart: "🤖 Kompyuterga qarshi o'ynash", vsStop: "⏹ To'xtatish", vsMeW: "Men — oq", vsMeB: "Men — qora",
-    vsLevels: ["1 — boshlovchi", "2 — oson", "3 — o'rta", "4 — kuchli", "5 — maksimal"], vsShow: "Maslahatni ko'rsatish",
+    vsLevels: ["0 — eng oson", "1 — boshlovchi", "2 — oson", "3 — o'rta", "4 — kuchli", "5 — maksimal"], vsShow: "Maslahatni ko'rsatish",
     vsNew: "♻ Yangi o'yin", vsYour: "Sizning navbatingiz — yuring.", vsThinking: "Kompyuter o'ylayapti…",
     vsWin: "🎉 Siz yutdingiz!", vsLose: "Kompyuter yutdi. «↶ Orqaga» bilan qaytib, boshqacha o'ynab ko'ring.", vsDraw: "Durang.",
     vsHidden: "O'yin davomida baho va eng yaxshi yurishlar yashirin («Maslahatni ko'rsatish» bilan ochiladi).",
@@ -208,7 +208,7 @@ const I18N = {
     editHint: "Pick a piece and click a square (clicking a square holding that same piece removes it). Drag a piece on the board to move it, or drop it off the board to remove it.",
     playHint: "Drag a piece — or click it, then a square — to play a move and re-analyse. You can also click a line below.",
     vsStart: "🤖 Play vs computer", vsStop: "⏹ Stop", vsMeW: "I play white", vsMeB: "I play black",
-    vsLevels: ["1 — beginner", "2 — easy", "3 — medium", "4 — strong", "5 — maximum"], vsShow: "Show hints",
+    vsLevels: ["0 — easiest", "1 — beginner", "2 — easy", "3 — medium", "4 — strong", "5 — maximum"], vsShow: "Show hints",
     vsNew: "♻ New game", vsYour: "Your move.", vsThinking: "The computer is thinking…",
     vsWin: "🎉 You won!", vsLose: "The computer won. Use “↶ Back” to go back and try something else.", vsDraw: "Draw.",
     vsHidden: "During the game the evaluation and best moves are hidden (turn on “Show hints” to see them).",
@@ -861,8 +861,8 @@ function renderErrs() {
   el.innerHTML = `<div class="row" style="justify-content:space-between"><b>${head} (${list.length})</b>
       ${big.length ? `<button class="primary" id="drill">${t("drill", big.length)}</button>` : ""}</div>` +
     list.map(m => `<div class="e" data-ply="${m.ply}">${icon(m.cls)} <b>${moveNo(m)}${esc(m.san)}</b>
-       <span class="muted small">→ ${esc(m.best_san || "")} · ${t("chance")} ${winFor(m.ply - 1, m.color)}% → ${winFor(m.ply, m.color)}%</span></div>`).join("");
-  el.querySelectorAll(".e").forEach(n => n.onclick = () => { go(+n.dataset.ply); boardIntoView(); });
+       <span class="muted small ans">→ ${esc(m.best_san || "")} · ${t("chance")} ${winFor(m.ply - 1, m.color)}% → ${winFor(m.ply, m.color)}%</span></div>`).join("");
+  el.querySelectorAll(".e").forEach(n => n.onclick = () => pickRow(n));
   const d = $("#drill"); if (d) d.onclick = () => { startTrain(big[0].ply); boardIntoView(); };
 }
 
@@ -886,7 +886,12 @@ function renderMoves() {
   }
   const el = $("#moves");
   el.innerHTML = h;
-  el.querySelectorAll(".mv").forEach(n => n.onclick = () => { go(+n.dataset.ply); boardIntoView(); });
+  el.querySelectorAll(".mv").forEach(n => n.onclick = () => pickRow(n));
+}
+function pickRow(n) { // a move clicked in the list of moves or mistakes
+  S.row = { n, until: performance.now() + 1500 }; // the reasons in the comment come a moment later and make it taller
+  go(+n.dataset.ply);
+  boardIntoView();
 }
 
 function renderGraph() {
@@ -919,6 +924,20 @@ function spent(m) { // seconds spent on move m
 function renderComment() {
   const el = $("#cmt");
   if (!el) return;
+  const tab = el.parentElement, next = el.nextElementSibling, top = n => n.getBoundingClientRect().top, y = top(next);
+  drawComment(el);
+  const ply = String(S.train ? S.train.ply : S.ply);
+  if (el.dataset.ply !== ply) { el.dataset.ply = ply; el.scrollTop = 0; } // a long comment starts from its first line
+  // Two columns: the comment stays on top of the scrolled panel (index.html) and changes its height with every move.
+  // The rows under it keep their place, and the row just clicked does not end up behind the comment.
+  if (!tab.scrollTop || !matchMedia("(min-width:901px)").matches) return;
+  tab.scrollTop += top(next) - y;
+  const k = S.row;
+  if (!k || !k.n.isConnected || performance.now() > k.until) return;
+  const hidden = el.getBoundingClientRect().bottom + 8 - top(k.n);
+  if (hidden > 0) tab.scrollTop -= hidden;
+}
+function drawComment(el) {
   if (S.train) return renderTrain(el);
   if (!S.ply) {
     el.innerHTML = `<h3>${t("start")}</h3><p class="muted">${t("startHint")}</p>`;
@@ -1308,6 +1327,7 @@ function update() {
   renderBoard();
   renderComment();
   if ($("#graph")) renderGraph();
+  $("#tab-review").classList.toggle("train", !!S.train);
   document.querySelectorAll("#moves .mv").forEach(n => n.classList.toggle("cur", +n.dataset.ply === S.ply && !S.train));
 }
 function go(p) {
@@ -1454,7 +1474,7 @@ function renderPos() {
   const V = P.vs;
   h += `<div class="card vs"><div class="row"><button id="vsToggle" class="${V.on ? "" : "primary"}">${V.on ? t("vsStop") : t("vsStart")}</button>
       ${V.on ? `<select id="vsMe"><option value="w" ${V.me === "w" ? "selected" : ""}>${t("vsMeW")}</option><option value="b" ${V.me === "b" ? "selected" : ""}>${t("vsMeB")}</option></select>
-      <select id="vsLevel">${t("vsLevels").map((l, i) => `<option value="${i + 1}" ${V.level === i + 1 ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select id="vsLevel">${t("vsLevels").map((l, i) => `<option value="${i}" ${V.level === i ? "selected" : ""}>${l}</option>`).join("")}</select>
       <button id="vsNew">${t("vsNew")}</button>` : ""}</div>
       ${V.on ? `<div class="row" style="margin-top:6px"><label class="small"><input type="checkbox" id="vsShow" ${V.show ? "checked" : ""}> ${t("vsShow")}</label>
         <span class="small" style="margin-left:auto;color:${P.thinking ? "var(--muted)" : "var(--accent)"}">${P.an && P.an.over ? "" : P.thinking ? t("vsThinking") : posTurn() === V.me ? t("vsYour") : ""}</span></div>`
@@ -1634,6 +1654,7 @@ function initInstall() {
 
 function init() {
   initInstall();
+  $("#tab-review").addEventListener("scroll", e => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollTop > 2), { passive: true });
   S.user = store.get(userKey(), "");
   $("#user").value = S.user; $("#user").placeholder = siteName() + " username";
   $("#site").value = S.site;
